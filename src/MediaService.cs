@@ -35,6 +35,9 @@ namespace DynamicIsland
         private readonly object _lock = new object();
         private string _lastThumbKey = "";
         private BitmapImage _cachedThumb = null;
+        private string _lastTrackKey = "";
+        private TimeSpan _lastRawPosition = TimeSpan.Zero;
+        private TimeSpan _estimatedPosition = TimeSpan.Zero;
         private DateTime _lastPollUtc = DateTime.UtcNow;
         private bool _running = true;
 
@@ -76,11 +79,11 @@ namespace DynamicIsland
                     Duration = _latest.Duration,
                     Thumbnail = _latest.Thumbnail
                 };
-                if (copy.HasMedia && copy.IsPlaying && copy.Duration > TimeSpan.Zero)
+                if (copy.HasMedia && copy.IsPlaying)
                 {
                     var extra = DateTime.UtcNow - _lastPollUtc;
                     var est = copy.Position + extra;
-                    copy.Position = est <= copy.Duration ? est : copy.Duration;
+                    copy.Position = (copy.Duration > TimeSpan.Zero && est > copy.Duration) ? copy.Duration : est;
                 }
                 return copy;
             }
@@ -158,10 +161,48 @@ namespace DynamicIsland
                 }
             }
 
+            DateTime nowUtc = DateTime.UtcNow;
+            if (info.HasMedia)
+            {
+                string trackKey = info.SourceApp + "|" + info.Artist + "|" + info.Title;
+                if (trackKey != _lastTrackKey)
+                {
+                    _lastTrackKey = trackKey;
+                    _lastRawPosition = info.Position;
+                    _estimatedPosition = info.Position;
+                }
+                else if (info.Position != _lastRawPosition)
+                {
+                    _lastRawPosition = info.Position;
+                    _estimatedPosition = info.Position;
+                }
+                else if (info.IsPlaying)
+                {
+                    var elapsed = nowUtc - _lastPollUtc;
+                    if (elapsed > TimeSpan.Zero && elapsed < TimeSpan.FromSeconds(5))
+                    {
+                        _estimatedPosition += elapsed;
+                        if (info.Duration > TimeSpan.Zero && _estimatedPosition > info.Duration)
+                            _estimatedPosition = info.Duration;
+                    }
+                    info.Position = _estimatedPosition;
+                }
+                else
+                {
+                    info.Position = _estimatedPosition;
+                }
+            }
+            else
+            {
+                _lastTrackKey = "";
+                _lastRawPosition = TimeSpan.Zero;
+                _estimatedPosition = TimeSpan.Zero;
+            }
+
             lock (_lock)
             {
                 _latest = info;
-                _lastPollUtc = DateTime.UtcNow;
+                _lastPollUtc = nowUtc;
             }
         }
 

@@ -20,7 +20,7 @@ set WINMD=C:\Windows\System32\WinMetadata
   /r:"%WINMD%\Windows.Storage.winmd" ^
   /r:"%WINMD%\Windows.UI.winmd" ^
   /r:"%WINMD%\Windows.ApplicationModel.winmd" ^
-  src\Program.cs src\Settings.cs src\Themes.cs src\UpdateService.cs src\NativeMethods.cs src\SpectrumAnalyzer.cs src\Icons.cs src\AudioService.cs src\MediaService.cs src\LyricsService.cs src\ScreenTimeService.cs src\NotificationService.cs src\DynamicIslandWindow.cs src\SettingsWindow.cs
+  src\Program.cs src\Settings.cs src\Themes.cs src\UpdateService.cs src\NativeMethods.cs src\SpectrumAnalyzer.cs src\Icons.cs src\AudioService.cs src\MediaService.cs src\LyricsService.cs src\ScreenTimeService.cs src\NotificationService.cs src\ReminderService.cs src\DynamicIslandWindow.cs src\SettingsWindow.cs
 
 if errorlevel 1 (
     echo Build FAILED!

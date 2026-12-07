@@ -119,21 +119,29 @@ namespace DynamicIsland
                         catch { }
                     }
 
-                    // Fallback to search endpoint
+                    // Fallback to search endpoint (prefer synced lyrics among results)
                     string q = string.IsNullOrEmpty(cleanArtist) ? cleanTitle : (cleanArtist + " " + cleanTitle);
                     string searchUrl = "https://lrclib.net/api/search?q=" + Uri.EscapeDataString(q);
                     string searchJson = wc.DownloadString(searchUrl);
                     var serializer = new JavaScriptSerializer();
                     var arr = serializer.Deserialize<object[]>(searchJson);
+                    LyricsResult plainFallback = null;
                     if (arr != null && arr.Length > 0)
                     {
-                        var first = arr[0] as Dictionary<string, object>;
-                        if (first != null)
+                        int limit = Math.Min(arr.Length, 12);
+                        for (int i = 0; i < limit; i++)
                         {
-                            var res = ParseTrackDict(first);
-                            if (res.Found) return res;
+                            var item = arr[i] as Dictionary<string, object>;
+                            if (item == null) continue;
+                            var res = ParseTrackDict(item);
+                            if (res.Found)
+                            {
+                                if (res.IsSynced) return res;
+                                if (plainFallback == null) plainFallback = res;
+                            }
                         }
                     }
+                    if (plainFallback != null) return plainFallback;
                 }
             }
             catch { }

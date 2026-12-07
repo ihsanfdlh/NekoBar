@@ -42,13 +42,45 @@ namespace NekoBarInstaller
         private TextBlock _lblFinishPath;
 
         [STAThread]
-        public static void Main()
+        public static void Main(string[] args)
         {
+            if (args != null && args.Length >= 2 && string.Equals(args[0], "--silent", StringComparison.OrdinalIgnoreCase))
+            {
+                RunSilentUpgrade(args[1].Trim('"'));
+                return;
+            }
+
             var app = new System.Windows.Application();
             var win = new InstallerWindow();
             app.MainWindow = win;
             win.Show();
             app.Run();
+        }
+
+        private static void RunSilentUpgrade(string targetDir)
+        {
+            try
+            {
+                Thread.Sleep(500);
+                foreach (var p in Process.GetProcessesByName("NekoBar"))
+                {
+                    try { p.Kill(); p.WaitForExit(1500); } catch { }
+                }
+                Thread.Sleep(250);
+                Directory.CreateDirectory(targetDir);
+                string exeDest = System.IO.Path.Combine(targetDir, "NekoBar.exe");
+                using (Stream res = Assembly.GetExecutingAssembly().GetManifestResourceStream("NekoBar.exe"))
+                {
+                    if (res != null)
+                    {
+                        using (FileStream fs = new FileStream(exeDest, FileMode.Create, FileAccess.Write))
+                            res.CopyTo(fs);
+                    }
+                }
+                if (File.Exists(exeDest))
+                    Process.Start(exeDest);
+            }
+            catch { }
         }
 
         public InstallerWindow()

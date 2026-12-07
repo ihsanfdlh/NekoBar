@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
+using System.Reflection;
 using System.Threading;
 using System.Web.Script.Serialization;
+using System.Windows;
 
 namespace DynamicIsland
 {
@@ -14,14 +16,15 @@ namespace DynamicIsland
         public string CurrentVersion { get; set; }
         public string LatestVersion { get; set; }
         public string DownloadUrl { get; set; }
+        public string AssetName { get; set; }
         public string Error { get; set; }
     }
 
     public static class UpdateService
     {
-        public const string CurrentVersion = "2.0.0";
-        // Ganti dengan "username/nama-repo" GitHub Anda setelah membuat repository
-        public const string GitHubRepo = "ihsanfdlh/NekoBar";
+        public const string CurrentVersion = "2.1.0";
+        // Ganti dengan "username/nama-repo" GitHub Anda
+        public const string GitHubRepo = "icangbillabong/NekoBar";
 
         static UpdateService()
         {
@@ -73,7 +76,12 @@ namespace DynamicIsland
                             info.HasUpdate = vLatest > vCur;
                         }
 
-                        string dlUrl = dict.ContainsKey("html_url") && dict["html_url"] != null ? dict["html_url"].ToString() : "";
+                        string fallbackUrl = dict.ContainsKey("html_url") && dict["html_url"] != null ? dict["html_url"].ToString() : "";
+                        string exeUrl = "";
+                        string exeName = "";
+                        string setupUrl = "";
+                        string setupName = "";
+
                         if (dict.ContainsKey("assets") && dict["assets"] is object[])
                         {
                             foreach (var aObj in (object[])dict["assets"])
@@ -82,14 +90,36 @@ namespace DynamicIsland
                                 if (asset == null) continue;
                                 string name = asset.ContainsKey("name") && asset["name"] != null ? asset["name"].ToString() : "";
                                 string bUrl = asset.ContainsKey("browser_download_url") && asset["browser_download_url"] != null ? asset["browser_download_url"].ToString() : "";
-                                if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(bUrl))
+                                if (string.IsNullOrEmpty(bUrl)) continue;
+
+                                if (name.Equals("NekoBar.exe", StringComparison.OrdinalIgnoreCase))
                                 {
-                                    dlUrl = bUrl;
-                                    break;
+                                    exeUrl = bUrl;
+                                    exeName = name;
+                                }
+                                else if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && string.IsNullOrEmpty(setupUrl))
+                                {
+                                    setupUrl = bUrl;
+                                    setupName = name;
                                 }
                             }
                         }
-                        info.DownloadUrl = dlUrl;
+
+                        if (!string.IsNullOrEmpty(exeUrl))
+                        {
+                            info.DownloadUrl = exeUrl;
+                            info.AssetName = exeName;
+                        }
+                        else if (!string.IsNullOrEmpty(setupUrl))
+                        {
+                            info.DownloadUrl = setupUrl;
+                            info.AssetName = setupName;
+                        }
+                        else
+                        {
+                            info.DownloadUrl = fallbackUrl;
+                            info.AssetName = "";
+                        }
                     }
                 }
             }
@@ -101,33 +131,86 @@ namespace DynamicIsland
             return info;
         }
 
-        public static void DownloadAndRunInstaller(string url, Action<string> onError)
+        public static void DownloadAndUpgradeInApp(string url, string assetName, Action<int> onProgress, Action<string> onError)
         {
-            if (string.IsNullOrEmpty(url)) return;
-            var t = new Thread(() =>
+            if (string.IsNullOrEmpty(url))
             {
-                try
+                if (onError != null) onError("URL unduhan tidak tersedia.");
+                return;
+            }
+
+            if (!url.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            {
+                try { Process.Start(url); } catch { }
+                return;
+            }
+
+            try
+            {
+                bool isSetup = !string.IsNullOrEmpty(assetName) && assetName.IndexOf("Setup", StringComparison.OrdinalIgnoreCase) >= 0;
+                string tempFile = Path.Combine(Path.GetTempPath(), isSetup ? "NekoBarSetup_Update.exe" : "NekoBar_Update.exe");
+                if (File.Exists(tempFile)) { try { File.Delete(tempFile); } catch { } }
+
+                var wc = new WebClient();
+                wc.Headers.Add("User-Agent", "NekoBar-Updater/2.0");
+                wc.DownloadProgressChanged += (s, e) =>
                 {
-                    if (!url.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                    if (onProgress != null) onProgress(e.ProgressPercentage);
+                };
+                wc.DownloadFileCompleted += (s, e) =>
+                {
+                    wc.Dispose();
+                    if (e.Error != null)
                     {
-                        Process.Start(url);
+                        if (onError != null) onError(e.Error.Message);
                         return;
                     }
-                    string tempExe = Path.Combine(Path.GetTempPath(), "NekoBarSetup_Update.exe");
-                    using (var wc = new WebClient())
+
+                    try
                     {
-                        wc.Headers.Add("User-Agent", "NekoBar-Updater/2.0");
-                        wc.DownloadFile(url, tempExe);
+                        string currentExe = Assembly.GetExecutingAssembly().Location;
+                        string currentDir = Path.GetDirectoryName(currentExe);
+
+                        if (isSetup)
+                        {
+                            Process.Start(tempFile, "--silent \"" + currentDir + "\"");
+                        }
+                        else
+                        {
+                            string batPath = Path.Combine(Path.GetTempPath(), "nekobar_self_update.bat");
+                            string bat =
+                                "@echo off\r\n" +
+                                "timeout /t 1 /nobreak >nul\r\n" +
+                                "taskkill /F /IM NekoBar.exe >nul 2>&1\r\n" +
+                                "copy /Y \"" + tempFile + "\" \"" + currentExe + "\" >nul\r\n" +
+                                "start \"\" \"" + currentExe + "\"\r\n" +
+                                "del \"" + tempFile + "\" >nul 2>&1\r\n" +
+                                "del \"%~f0\" >nul 2>&1\r\n";
+                            File.WriteAllText(batPath, bat);
+                            Process.Start(new ProcessStartInfo
+                            {
+                                FileName = batPath,
+                                WindowStyle = ProcessWindowStyle.Hidden,
+                                CreateNoWindow = true
+                            });
+                        }
+
+                        Application.Current.Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            Application.Current.Shutdown();
+                        }));
                     }
-                    Process.Start(tempExe);
-                }
-                catch (Exception ex)
-                {
-                    if (onError != null) onError(ex.Message);
-                }
-            })
-            { IsBackground = true };
-            t.Start();
+                    catch (Exception ex)
+                    {
+                        if (onError != null) onError(ex.Message);
+                    }
+                };
+                wc.DownloadFileAsync(new Uri(url), tempFile);
+            }
+            catch (Exception ex)
+            {
+                if (onError != null) onError(ex.Message);
+            }
         }
     }
 }

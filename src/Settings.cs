@@ -10,6 +10,7 @@ namespace DynamicIsland
     {
         public string position_x { get; set; }
         public string position_y { get; set; }
+        public string island_mode { get; set; }
         public string theme { get; set; }
         public int edge_margin { get; set; }
         public int border_radius { get; set; }
@@ -31,6 +32,7 @@ namespace DynamicIsland
         {
             position_x = "center";
             position_y = "top";
+            island_mode = "island";
             theme = "Modern";
             edge_margin = 12;
             border_radius = 26;
@@ -78,6 +80,7 @@ namespace DynamicIsland
         {
             if (position_x != "left" && position_x != "center" && position_x != "right") position_x = "center";
             if (position_y != "top" && position_y != "bottom") position_y = "top";
+            if (island_mode != "island" && island_mode != "notch") island_mode = "island";
             if (string.IsNullOrEmpty(theme)) theme = "Modern";
             edge_margin = Math.Max(0, Math.Min(80, edge_margin));
             border_radius = Math.Max(6, Math.Min(36, border_radius));
@@ -91,6 +94,7 @@ namespace DynamicIsland
             var d = new IslandSettings();
             position_x = d.position_x;
             position_y = d.position_y;
+            island_mode = d.island_mode;
             edge_margin = d.edge_margin;
             border_radius = d.border_radius;
             compact_width = d.compact_width;

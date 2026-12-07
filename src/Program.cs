@@ -20,8 +20,9 @@ namespace DynamicIsland
             app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
             var settings = IslandSettings.Load();
-            var island = new DynamicIslandWindow(settings);
-            var settingsWin = new SettingsWindow(settings, island);
+            var reminders = new ReminderService();
+            var island = new DynamicIslandWindow(settings, reminders);
+            var settingsWin = new SettingsWindow(settings, island, reminders);
 
             Action toggleSettings = () =>
             {

@@ -31,6 +31,33 @@ namespace DynamicIsland
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        private struct MONITORINFO
+        {
+            public int cbSize;
+            public RECT rcMonitor;
+            public RECT rcWork;
+            public uint dwFlags;
+        }
+
+        public static void EnsureTopmost(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return;
+            try
+            {
+                // HWND_TOPMOST = -1, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+                SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+            }
+            catch { }
+        }
+
         public static void PlaceWindowBehind(IntPtr hwndBehind, IntPtr hwndFront)
         {
             if (hwndBehind == IntPtr.Zero || hwndFront == IntPtr.Zero) return;
@@ -266,6 +293,15 @@ namespace DynamicIsland
 
                 RECT r;
                 if (!GetWindowRect(fg, out r)) return false;
+
+                IntPtr hMon = MonitorFromWindow(fg, 2); // MONITOR_DEFAULTTONEAREST
+                MONITORINFO mi = new MONITORINFO { cbSize = Marshal.SizeOf(typeof(MONITORINFO)) };
+                if (hMon != IntPtr.Zero && GetMonitorInfo(hMon, ref mi))
+                {
+                    return r.Left <= mi.rcMonitor.Left && r.Top <= mi.rcMonitor.Top &&
+                           r.Right >= mi.rcMonitor.Right && r.Bottom >= mi.rcMonitor.Bottom;
+                }
+
                 int sw = GetSystemMetrics(0);
                 int sh = GetSystemMetrics(1);
                 return r.Left <= 0 && r.Top <= 0 && r.Right >= sw && r.Bottom >= sh;

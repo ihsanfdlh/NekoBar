@@ -14,15 +14,15 @@ namespace DynamicIsland
 {
     public class DynamicIslandWindow : Window
     {
-        // Modern Midnight + Indigo/Sky/Violet Palette
-        private static readonly Color ColBgTop = Color.FromRgb(20, 24, 39);
-        private static readonly Color ColBgBot = Color.FromRgb(9, 11, 17);
-        private static readonly Color ColNavPillBg = Color.FromRgb(24, 28, 42);
+        // Claymorphism Midnight + Soft Pastel Indigo/Sky/Violet Palette
+        private static readonly Color ColBgTop = Color.FromRgb(38, 45, 72);
+        private static readonly Color ColBgBot = Color.FromRgb(20, 24, 42);
+        private static readonly Color ColNavPillBg = Color.FromRgb(32, 38, 62);
         private static readonly Color ColActivePill = Color.FromRgb(248, 250, 252);
-        private static readonly Color ColCard = Color.FromArgb(145, 22, 27, 42);
-        private static readonly Color ColElevated = Color.FromArgb(170, 32, 38, 58);
-        private static readonly Color ColHover = Color.FromRgb(42, 50, 76);
-        private static readonly Color ColBorder = Color.FromArgb(90, 148, 163, 184);
+        private static readonly Color ColCard = Color.FromArgb(205, 36, 43, 70);
+        private static readonly Color ColElevated = Color.FromArgb(225, 48, 57, 90);
+        private static readonly Color ColHover = Color.FromRgb(62, 73, 112);
+        private static readonly Color ColBorder = Color.FromArgb(80, 255, 255, 255);
 
         private static readonly Color ColText = Color.FromRgb(248, 250, 252);
         private static readonly Color ColSub = Color.FromRgb(148, 163, 184);
@@ -44,11 +44,12 @@ namespace DynamicIsland
         private readonly ScreenTimeService _screenTimeService;
         private readonly NotificationService _notificationService;
         private readonly SpectrumAnalyzer _spectrum;
+        private readonly ReminderService _reminderService;
         private IntPtr _hwnd = IntPtr.Zero;
 
         // State
         private string _state = "compact"; // compact, hover, expanded, alert
-        private string _activeTab = "Music"; // Home, Music, Timer, ScreenTime, System, Notif, Clip, Audio
+        private string _activeTab = "Music"; // Home, Music, Timer, Reminders, ScreenTime, Notif, Clip, Audio
         private bool _showLyrics = false;
         private bool _isHovered = false;
         private bool _hoverSuppressUntilLeave = false;
@@ -62,7 +63,7 @@ namespace DynamicIsland
         private double _curW, _curH, _curR, _curX, _curY;
         private double _tgtW, _tgtH, _tgtR, _tgtX, _tgtY;
         private double _velW, _velH, _velR, _velX, _velY;
-        private double _curNavX = 33.0, _tgtNavX = 33.0, _velNavX = 0.0;
+        private double _curNavX = 34.0, _tgtNavX = 34.0, _velNavX = 0.0;
         private double _contentOpacity = 1.0;
         private DateTime _lastRender = DateTime.UtcNow;
         private double _phase = 0;
@@ -88,6 +89,8 @@ namespace DynamicIsland
         private string _currentLyricsKey = "";
         private LyricsResult _currentLyrics = null;
         private int _activeLyricIndex = -1;
+        private string _activeLyricLine = "";
+        private DateTime _mediaTrackStartUtc = DateTime.UtcNow;
         private readonly List<TextBlock> _lyricLineBlocks = new List<TextBlock>();
 
         // Shell
@@ -119,19 +122,23 @@ namespace DynamicIsland
         private Border _navActiveIndicator;
         private TextBlock _navTitleTxt;
         private IslandTheme _currentTheme;
-        private readonly string[] _navIds = { "Home", "Music", "Timer", "ScreenTime", "System", "Notif", "Clip", "Audio" };
-        private readonly string[] _navIconPaths = { Icons.Home, Icons.Music, Icons.Timer, Icons.ScreenTime, Icons.System, Icons.Bell, Icons.Clip, Icons.Audio };
+        private readonly string[] _navIds = { "Home", "Music", "Timer", "Reminders", "ScreenTime", "Notif", "Clip", "Audio" };
+        private readonly string[] _navIconPaths = { Icons.Home, Icons.Music, Icons.Timer, Icons.Reminder, Icons.ScreenTime, Icons.Bell, Icons.Clip, Icons.Audio };
         private readonly Path[] _navPaths = new Path[8];
 
         // Panels
         private Grid _panelHome;
         private Grid _panelMusic;
         private Grid _panelTimer;
+        private Grid _panelReminders;
         private Grid _panelScreenTime;
-        private Grid _panelSystem;
         private Grid _panelNotif;
         private Grid _panelClip;
         private Grid _panelAudio;
+
+        // Reminders controls
+        private StackPanel _remindersListStack;
+        private int _lastReminderVersion = -1;
 
         // Home controls
         private TextBlock _homeClockTxt, _homeDateTxt, _homeBattTxt, _homeMediaTxt;
@@ -154,11 +161,9 @@ namespace DynamicIsland
         private StackPanel _lyricsStack;
         private bool _suppressVolEvent = false;
 
-        // System controls
+        // ScreenTime controls
         private TextBlock _screenTimeTotalTxt;
         private StackPanel _screenTimeAppsStack;
-        private TextBlock _cpuValTxt, _ramValTxt, _battValTxt;
-        private ColumnDefinition _cpuFillCol, _cpuRemCol, _ramFillCol, _ramRemCol, _battFillCol, _battRemCol;
 
         // Notif controls
         private TextBlock _notifAccessTxt;
@@ -183,7 +188,7 @@ namespace DynamicIsland
 
         private readonly DispatcherTimer _pollTimer;
 
-        public DynamicIslandWindow(IslandSettings sharedSettings = null)
+        public DynamicIslandWindow(IslandSettings sharedSettings = null, ReminderService sharedReminders = null)
         {
             _settings = sharedSettings ?? IslandSettings.Load();
             _mediaService = new MediaService();
@@ -191,6 +196,7 @@ namespace DynamicIsland
             _screenTimeService = new ScreenTimeService();
             _notificationService = new NotificationService();
             _spectrum = new SpectrumAnalyzer();
+            _reminderService = sharedReminders ?? new ReminderService();
             _notificationService.NotificationReceived += item =>
             {
                 Dispatcher.BeginInvoke(new Action(() =>
@@ -215,12 +221,11 @@ namespace DynamicIsland
             Width = HOST_W;
             Height = HOST_H;
 
-            var bgBrush = new LinearGradientBrush(ColBgTop, ColBgBot, new Point(0, 0), new Point(0.9, 1));
-            bgBrush.Freeze();
+            var bgBrush = MakeClayGradient(ColBgTop, 1.10, 0.80);
             _shell = new Border
             {
                 Background = bgBrush,
-                BorderBrush = Brush(ColBorder),
+                BorderBrush = Brush(Color.FromArgb(55, 255, 255, 255)),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(_curR),
                 Width = _curW,
@@ -315,7 +320,63 @@ namespace DynamicIsland
             return b;
         }
 
-        private Border MakePillButton(string text, Action onClick, Color bg, Color fg, double fontSize = 11, int radius = 10, int height = 28)
+        private static Color ScaleColor(Color c, double factor)
+        {
+            byte r = (byte)Math.Max(0, Math.Min(255, (int)Math.Round(c.R * factor)));
+            byte g = (byte)Math.Max(0, Math.Min(255, (int)Math.Round(c.G * factor)));
+            byte b = (byte)Math.Max(0, Math.Min(255, (int)Math.Round(c.B * factor)));
+            return Color.FromArgb(c.A, r, g, b);
+        }
+
+        private static LinearGradientBrush MakeClayGradient(Color baseColor, double lift = 1.18, double shade = 0.84)
+        {
+            var topCol = ScaleColor(baseColor, lift);
+            var botCol = ScaleColor(baseColor, shade);
+            var lgb = new LinearGradientBrush(topCol, botCol, new Point(0, 0), new Point(1, 1));
+            lgb.Freeze();
+            return lgb;
+        }
+
+        private static LinearGradientBrush MakeClayBorderBrush(byte topAlpha = 50, byte botAlpha = 22)
+        {
+            var lgb = new LinearGradientBrush(
+                Color.FromArgb(topAlpha, 255, 255, 255),
+                Color.FromArgb(botAlpha, 255, 255, 255),
+                new Point(0, 0),
+                new Point(1, 1));
+            lgb.Freeze();
+            return lgb;
+        }
+
+        private static System.Windows.Media.Effects.DropShadowEffect MakeClayShadow(double blur = 8, double depth = 2, double opacity = 0.22)
+        {
+            var fx = new System.Windows.Media.Effects.DropShadowEffect
+            {
+                Color = Color.FromRgb(6, 8, 16),
+                BlurRadius = blur,
+                ShadowDepth = depth,
+                Direction = 270,
+                Opacity = opacity
+            };
+            fx.Freeze();
+            return fx;
+        }
+
+        private static Border MakeClayCard(Thickness padding, int radius = 16, Thickness margin = default(Thickness))
+        {
+            return new Border
+            {
+                Background = MakeClayGradient(ColCard, 1.08, 0.90),
+                BorderBrush = MakeClayBorderBrush(46, 18),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(radius),
+                Padding = padding,
+                Margin = margin,
+                Effect = MakeClayShadow(8, 2, 0.22)
+            };
+        }
+
+        private Border MakePillButton(string text, Action onClick, Color bg, Color fg, double fontSize = 11, int radius = 11, int height = 28)
         {
             var tb = new TextBlock
             {
@@ -326,12 +387,17 @@ namespace DynamicIsland
             };
             var b = new Border
             {
-                Background = Brush(bg), BorderBrush = Brush(ColBorder), BorderThickness = new Thickness(1),
+                Background = MakeClayGradient(bg, 1.10, 0.88),
+                BorderBrush = MakeClayBorderBrush(52, 20),
+                BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(radius), Height = height,
-                Cursor = System.Windows.Input.Cursors.Hand, Child = tb
+                Padding = new Thickness(8, 0, 8, 0),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                Effect = MakeClayShadow(6, 2, 0.20),
+                Child = tb
             };
-            b.MouseEnter += (s, e) => { if (bg == ColElevated) b.Background = Brush(ColHover); };
-            b.MouseLeave += (s, e) => { if (bg == ColElevated) b.Background = Brush(bg); };
+            b.MouseEnter += (s, e) => { if (bg == ColElevated) b.Background = MakeClayGradient(ColHover, 1.10, 0.88); };
+            b.MouseLeave += (s, e) => { if (bg == ColElevated) b.Background = MakeClayGradient(bg, 1.10, 0.88); };
             b.MouseLeftButtonDown += (s, e) => { e.Handled = true; _lastInteractionUtc = DateTime.UtcNow; onClick(); };
             return b;
         }
@@ -455,20 +521,20 @@ namespace DynamicIsland
 
             _navPillContainer = new Border
             {
-                Background = Brush(ColNavPillBg),
+                Background = MakeClayGradient(ColNavPillBg, 1.08, 0.90),
                 CornerRadius = new CornerRadius(17),
                 Height = 34,
-                Padding = new Thickness(3),
-                BorderBrush = Brush(ColBorder),
+                Padding = new Thickness(4, 3, 4, 3),
+                BorderBrush = MakeClayBorderBrush(46, 18),
                 BorderThickness = new Thickness(1)
             };
             var navPillContainer = _navPillContainer;
-            var navCanvas = new Canvas { Width = _navIds.Length * 32, Height = 28 };
+            var navCanvas = new Canvas { Width = _navIds.Length * 32, Height = 26 };
             _navActiveIndicator = new Border
             {
-                Width = 30, Height = 26,
-                CornerRadius = new CornerRadius(13),
-                Background = Brush(ColActivePill)
+                Width = 28, Height = 24,
+                CornerRadius = new CornerRadius(12),
+                Background = MakeClayGradient(ColActivePill, 1.02, 0.92)
             };
             Canvas.SetLeft(_navActiveIndicator, _curNavX);
             Canvas.SetTop(_navActiveIndicator, 1);
@@ -477,11 +543,11 @@ namespace DynamicIsland
             for (int i = 0; i < _navIds.Length; i++)
             {
                 string tabId = _navIds[i];
-                var iconPath = Icons.MakeStrokeIcon(_navIconPaths[i], ColMuted, 14.5, 1.85);
+                var iconPath = Icons.MakeStrokeIcon(_navIconPaths[i], ColMuted, 14, 1.85);
                 _navPaths[i] = iconPath;
                 var hit = new Border
                 {
-                    Width = 32, Height = 28,
+                    Width = 32, Height = 26,
                     Background = Brushes.Transparent,
                     Cursor = System.Windows.Input.Cursors.Hand,
                     Child = iconPath
@@ -542,8 +608,8 @@ namespace DynamicIsland
             _panelHome = BuildHomePanel();
             _panelMusic = BuildMusicPanel();
             _panelTimer = BuildTimerPanel();
+            _panelReminders = BuildRemindersPanel();
             _panelScreenTime = BuildScreenTimePanel();
-            _panelSystem = BuildSystemPanel();
             _panelNotif = BuildNotifPanel();
             _panelClip = BuildClipPanel();
             _panelAudio = BuildAudioPanel();
@@ -551,8 +617,8 @@ namespace DynamicIsland
             contentHost.Children.Add(_panelHome);
             contentHost.Children.Add(_panelMusic);
             contentHost.Children.Add(_panelTimer);
+            contentHost.Children.Add(_panelReminders);
             contentHost.Children.Add(_panelScreenTime);
-            contentHost.Children.Add(_panelSystem);
             contentHost.Children.Add(_panelNotif);
             contentHost.Children.Add(_panelClip);
             contentHost.Children.Add(_panelAudio);
@@ -645,7 +711,7 @@ namespace DynamicIsland
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            var leftCard = new Border { Background = Brush(ColCard), BorderBrush = Brush(ColBorder), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 14, 16, 14) };
+            var leftCard = MakeClayCard(new Thickness(16, 14, 16, 14), 18);
             var lStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             _homeClockTxt = new TextBlock { Text = "00:00", Foreground = Brush(ColText), FontSize = 34, FontWeight = FontWeights.Bold };
             _homeDateTxt = new TextBlock { Text = "Sunday, 06 Dec", Foreground = Brush(ColSky), FontSize = 12, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 2, 0, 6) };
@@ -653,7 +719,7 @@ namespace DynamicIsland
             lStack.Children.Add(_homeClockTxt); lStack.Children.Add(_homeDateTxt); lStack.Children.Add(_homeBattTxt);
             leftCard.Child = lStack;
 
-            var rightCard = new Border { Background = Brush(ColCard), BorderBrush = Brush(ColBorder), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 14, 16, 14) };
+            var rightCard = MakeClayCard(new Thickness(16, 14, 16, 14), 18);
             var rStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             rStack.Children.Add(new TextBlock { Text = "NOW PLAYING", Foreground = Brush(ColMuted), FontSize = 10, FontWeight = FontWeights.Bold });
             _homeMediaTxt = new TextBlock { Text = "No media playing", Foreground = Brush(ColText), FontSize = 13, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 4, 0, 10) };
@@ -865,7 +931,7 @@ namespace DynamicIsland
             g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-            var hdrCard = new Border { Background = Brush(ColCard), BorderBrush = Brush(ColBorder), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 0, 0, 10) };
+            var hdrCard = MakeClayCard(new Thickness(14, 10, 14, 10), 16, new Thickness(0, 0, 0, 10));
             var hdr = new Grid();
             hdr.Children.Add(new TextBlock { Text = "TOTAL SCREEN TIME HARI INI", Foreground = Brush(ColSub), FontSize = 10.5, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
             _screenTimeTotalTxt = new TextBlock { Text = "0m", Foreground = Brush(ColSky), FontSize = 20, FontWeight = FontWeights.Bold, HorizontalAlignment = System.Windows.HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
@@ -874,7 +940,7 @@ namespace DynamicIsland
             Grid.SetRow(hdrCard, 0);
             g.Children.Add(hdrCard);
 
-            var appsCard = new Border { Background = Brush(ColCard), BorderBrush = Brush(ColBorder), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(12, 8, 12, 8) };
+            var appsCard = MakeClayCard(new Thickness(12, 8, 12, 8), 16);
             _screenTimeAppsStack = new StackPanel();
             var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = _screenTimeAppsStack };
             appsCard.Child = scroll;
@@ -883,17 +949,299 @@ namespace DynamicIsland
             return g;
         }
 
-        private Grid BuildSystemPanel()
+        private Grid BuildRemindersPanel()
         {
             var g = new Grid { Visibility = Visibility.Collapsed };
-            var sysCard = new Border { Background = Brush(ColCard), BorderBrush = Brush(ColBorder), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(16, 14, 16, 4) };
-            var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            stack.Children.Add(BuildStatRow("CPU USAGE", ColSky, out _cpuValTxt, out _cpuFillCol, out _cpuRemCol));
-            stack.Children.Add(BuildStatRow("MEMORY (RAM)", ColPurple, out _ramValTxt, out _ramFillCol, out _ramRemCol));
-            stack.Children.Add(BuildStatRow("BATTERY", ColGreen, out _battValTxt, out _battFillCol, out _battRemCol));
-            sysCard.Child = stack;
-            g.Children.Add(sysCard);
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+            var formBox = MakeClayCard(new Thickness(10, 8, 10, 8), 16, new Thickness(0, 0, 0, 8));
+            var formStack = new StackPanel();
+
+            bool isIntervalMode = true;
+            bool isSecondsUnit = false;
+            string[] soundModes = { "Chime", "Alert", "Ping", "Silent", "Custom" };
+            int soundIdx = 0;
+            string customSoundPath = "";
+
+            var row1 = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+            row1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var tbTitle = new System.Windows.Controls.TextBox
+            {
+                Text = "Minum Air",
+                FontSize = 11.5,
+                Foreground = Brush(ColText),
+                Background = Brush(ColElevated),
+                BorderBrush = Brush(ColBorder),
+                BorderThickness = new Thickness(1),
+                CaretBrush = Brush(ColText),
+                Padding = new Thickness(8, 4, 8, 4),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 6, 0),
+                ToolTip = "Judul pengingat"
+            };
+            Grid.SetColumn(tbTitle, 0);
+            row1.Children.Add(tbTitle);
+
+            var tbVal = new System.Windows.Controls.TextBox
+            {
+                Text = "30",
+                Width = 44,
+                FontSize = 11.5,
+                Foreground = Brush(ColText),
+                Background = Brush(ColElevated),
+                BorderBrush = Brush(ColBorder),
+                BorderThickness = new Thickness(1),
+                CaretBrush = Brush(ColText),
+                Padding = new Thickness(6, 4, 6, 4),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                HorizontalContentAlignment = System.Windows.HorizontalAlignment.Center,
+                Margin = new Thickness(0, 0, 6, 0),
+                ToolTip = "Nilai interval atau jam (HH:mm)"
+            };
+
+            Border btnUnit = null;
+            btnUnit = MakePillButton("Menit", delegate
+            {
+                isSecondsUnit = !isSecondsUnit;
+                ((TextBlock)btnUnit.Child).Text = isSecondsUnit ? "Detik" : "Menit";
+            }, ColElevated, ColSky, 10.5, 10, 26);
+            btnUnit.Width = 54;
+            btnUnit.Margin = new Thickness(0, 0, 6, 0);
+
+            Border btnMode = null;
+            btnMode = MakePillButton("Interval", delegate
+            {
+                isIntervalMode = !isIntervalMode;
+                ((TextBlock)btnMode.Child).Text = isIntervalMode ? "Interval" : "Jam";
+                if (isIntervalMode)
+                {
+                    tbVal.Text = "30";
+                    tbVal.Width = 44;
+                    btnUnit.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    tbVal.Text = DateTime.Now.AddMinutes(5).ToString("HH:mm");
+                    tbVal.Width = 58;
+                    btnUnit.Visibility = Visibility.Collapsed;
+                }
+            }, ColElevated, ColText, 10.5, 10, 26);
+            btnMode.Width = 64;
+            btnMode.Margin = new Thickness(0, 0, 6, 0);
+
+            Grid.SetColumn(btnMode, 1);
+            Grid.SetColumn(tbVal, 2);
+            Grid.SetColumn(btnUnit, 3);
+            row1.Children.Add(btnMode);
+            row1.Children.Add(tbVal);
+            row1.Children.Add(btnUnit);
+            formStack.Children.Add(row1);
+
+            var row2 = new Grid();
+            row2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var soundPanel = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            Border btnSound = null;
+            btnSound = MakePillButton("Suara: Chime", delegate
+            {
+                soundIdx = (soundIdx + 1) % soundModes.Length;
+                string label = soundModes[soundIdx];
+                if (label == "Custom" && !string.IsNullOrEmpty(customSoundPath))
+                    label = System.IO.Path.GetFileNameWithoutExtension(customSoundPath);
+                ((TextBlock)btnSound.Child).Text = "Suara: " + label;
+            }, ColElevated, ColText, 10.5, 10, 26);
+            btnSound.Margin = new Thickness(0, 0, 6, 0);
+
+            var btnUpload = MakePillButton("Audio...", delegate
+            {
+                var dlg = new Microsoft.Win32.OpenFileDialog();
+                dlg.Filter = "Audio Files (*.wav;*.mp3;*.wma)|*.wav;*.mp3;*.wma|All Files (*.*)|*.*";
+                dlg.Title = "Pilih Suara Notifikasi";
+                if (dlg.ShowDialog() == true)
+                {
+                    customSoundPath = dlg.FileName;
+                    soundIdx = 4; // Custom
+                    ((TextBlock)btnSound.Child).Text = "Suara: " + System.IO.Path.GetFileNameWithoutExtension(customSoundPath);
+                }
+            }, ColElevated, ColSky, 10.5, 10, 26);
+            btnUpload.Margin = new Thickness(0, 0, 6, 0);
+
+            var btnTest = MakePillButton("Tes", delegate
+            {
+                ReminderService.PlaySound(soundModes[soundIdx], customSoundPath);
+            }, ColElevated, ColSub, 10.5, 10, 26);
+            btnTest.Width = 42;
+
+            soundPanel.Children.Add(btnSound);
+            soundPanel.Children.Add(btnUpload);
+            soundPanel.Children.Add(btnTest);
+            Grid.SetColumn(soundPanel, 0);
+            row2.Children.Add(soundPanel);
+
+            var lblErr = new TextBlock
+            {
+                Foreground = Brush(ColRed),
+                FontSize = 10,
+                Margin = new Thickness(0, 4, 0, 0),
+                Visibility = Visibility.Collapsed
+            };
+
+            var btnAdd = MakePillButton("+ Tambah", delegate
+            {
+                lblErr.Visibility = Visibility.Collapsed;
+                string title = (tbTitle.Text ?? "").Trim();
+                if (string.IsNullOrEmpty(title)) title = "Pengingat";
+
+                int intervalVal = 30;
+                string targetTime = "09:00";
+                if (isIntervalMode)
+                {
+                    if (!int.TryParse((tbVal.Text ?? "").Trim(), out intervalVal) || intervalVal <= 0)
+                    {
+                        lblErr.Text = "Interval harus angka > 0";
+                        lblErr.Visibility = Visibility.Visible;
+                        return;
+                    }
+                }
+                else
+                {
+                    TimeSpan parsed;
+                    if (!TimeSpan.TryParseExact((tbVal.Text ?? "").Trim(), "hh\\:mm", System.Globalization.CultureInfo.InvariantCulture, out parsed))
+                    {
+                        lblErr.Text = "Format jam harus HH:mm (contoh 14:30)";
+                        lblErr.Visibility = Visibility.Visible;
+                        return;
+                    }
+                    targetTime = string.Format("{0:D2}:{1:D2}", parsed.Hours, parsed.Minutes);
+                }
+
+                string st = soundModes[soundIdx];
+                if (st == "Custom" && string.IsNullOrEmpty(customSoundPath))
+                {
+                    lblErr.Text = "Pilih file audio dahulu untuk mode Custom";
+                    lblErr.Visibility = Visibility.Visible;
+                    return;
+                }
+
+                _reminderService.Add(new ReminderItem
+                {
+                    Title = title,
+                    Enabled = true,
+                    Mode = isIntervalMode ? "Interval" : "Time",
+                    IntervalValue = intervalVal,
+                    IntervalUnit = isSecondsUnit ? "Seconds" : "Minutes",
+                    TargetTime = targetTime,
+                    SoundType = st,
+                    CustomSoundPath = customSoundPath
+                });
+                RefreshRemindersUI();
+            }, ColAccent, Colors.White, 10.5, 12, 26);
+            Grid.SetColumn(btnAdd, 1);
+            row2.Children.Add(btnAdd);
+
+            formStack.Children.Add(row2);
+            formStack.Children.Add(lblErr);
+            formBox.Child = formStack;
+            Grid.SetRow(formBox, 0);
+            g.Children.Add(formBox);
+
+            var listBox = MakeClayCard(new Thickness(8), 16);
+            _remindersListStack = new StackPanel();
+            var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = _remindersListStack };
+            listBox.Child = scroll;
+            Grid.SetRow(listBox, 1);
+            g.Children.Add(listBox);
+
+            RefreshRemindersUI();
             return g;
+        }
+
+        private void RefreshRemindersUI()
+        {
+            if (_remindersListStack == null || _reminderService == null) return;
+            _lastReminderVersion = _reminderService.Version;
+            _remindersListStack.Children.Clear();
+
+            var items = _reminderService.GetAll();
+            if (items.Count == 0)
+            {
+                _remindersListStack.Children.Add(new TextBlock
+                {
+                    Text = "Belum ada pengingat. Tambahkan di atas.",
+                    Foreground = Brush(ColMuted),
+                    FontSize = 11,
+                    HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+                    Margin = new Thickness(0, 20, 0, 20)
+                });
+                return;
+            }
+
+            foreach (var rem in items)
+            {
+                ReminderItem current = rem;
+                var row = new Border
+                {
+                    Background = Brush(ColElevated),
+                    BorderBrush = Brush(ColBorder),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(10),
+                    Padding = new Thickness(10, 6, 8, 6),
+                    Margin = new Thickness(0, 0, 0, 5)
+                };
+
+                var grid = new Grid();
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                info.Children.Add(new TextBlock
+                {
+                    Text = current.Title,
+                    Foreground = Brush(current.Enabled ? ColText : ColMuted),
+                    FontSize = 11.5,
+                    FontWeight = FontWeights.SemiBold,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+                info.Children.Add(new TextBlock
+                {
+                    Text = current.GetScheduleSummary() + " • " + current.GetSoundSummary(),
+                    Foreground = Brush(ColSub),
+                    FontSize = 10,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+                Grid.SetColumn(info, 0);
+                grid.Children.Add(info);
+
+                var btns = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                var bTog = MakePillButton(
+                    current.Enabled ? "Aktif" : "Mati",
+                    delegate { _reminderService.Toggle(current.Id); RefreshRemindersUI(); },
+                    current.Enabled ? Color.FromArgb(65, 16, 185, 129) : ColCard,
+                    current.Enabled ? ColGreen : ColMuted,
+                    10, 8, 22);
+                bTog.Margin = new Thickness(0, 0, 5, 0);
+
+                var bDel = MakePillButton(
+                    "Hapus",
+                    delegate { _reminderService.Remove(current.Id); RefreshRemindersUI(); },
+                    Color.FromArgb(55, 244, 63, 94),
+                    ColRed,
+                    10, 8, 22);
+
+                btns.Children.Add(bTog);
+                btns.Children.Add(bDel);
+                Grid.SetColumn(btns, 1);
+                grid.Children.Add(btns);
+
+                row.Child = grid;
+                _remindersListStack.Children.Add(row);
+            }
         }
 
         private Grid BuildNotifPanel()
@@ -921,7 +1269,7 @@ namespace DynamicIsland
             Grid.SetRow(hdr, 0);
             g.Children.Add(hdr);
 
-            var listBox = new Border { Background = Brush(ColCard), BorderBrush = Brush(ColBorder), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(8) };
+            var listBox = MakeClayCard(new Thickness(8), 16);
             _notifListStack = new StackPanel();
             var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = _notifListStack };
             listBox.Child = scroll;
@@ -931,29 +1279,6 @@ namespace DynamicIsland
             return g;
         }
 
-        private StackPanel BuildStatRow(string label, Color col, out TextBlock valTxt, out ColumnDefinition fillCol, out ColumnDefinition remCol)
-        {
-            var sp = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
-            var top = new Grid { Margin = new Thickness(0, 0, 0, 6) };
-            top.Children.Add(new TextBlock { Text = label, Foreground = Brush(ColSub), FontSize = 10, FontWeight = FontWeights.Bold });
-            valTxt = new TextBlock { Text = "0%", Foreground = Brush(ColText), FontSize = 10.5, FontWeight = FontWeights.Bold, HorizontalAlignment = System.Windows.HorizontalAlignment.Right };
-            top.Children.Add(valTxt);
-
-            var track = new Border { Height = 8, CornerRadius = new CornerRadius(4), Background = Brush(ColElevated), ClipToBounds = true };
-            var barGrid = new Grid();
-            fillCol = new ColumnDefinition { Width = new GridLength(0.05, GridUnitType.Star) };
-            remCol = new ColumnDefinition { Width = new GridLength(0.95, GridUnitType.Star) };
-            barGrid.ColumnDefinitions.Add(fillCol);
-            barGrid.ColumnDefinitions.Add(remCol);
-            var barFill = new Border { Height = 8, CornerRadius = new CornerRadius(4), Background = Brush(col) };
-            Grid.SetColumn(barFill, 0);
-            barGrid.Children.Add(barFill);
-            track.Child = barGrid;
-
-            sp.Children.Add(top); sp.Children.Add(track);
-            return sp;
-        }
-
         private Grid BuildClipPanel()
         {
             var g = new Grid { Visibility = Visibility.Collapsed };
@@ -961,7 +1286,8 @@ namespace DynamicIsland
             g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             _clipPreviewTxt = new TextBlock { Text = "(Clipboard is empty)", Foreground = Brush(ColSub), FontSize = 12, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-            var box = new Border { Background = Brush(ColCard), BorderBrush = Brush(ColBorder), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 10, 14, 10), Child = _clipPreviewTxt };
+            var box = MakeClayCard(new Thickness(14, 10, 14, 10), 16);
+            box.Child = _clipPreviewTxt;
             Grid.SetRow(box, 0); g.Children.Add(box);
 
             var btns = new Grid { Margin = new Thickness(0, 10, 0, 0) };
@@ -984,7 +1310,7 @@ namespace DynamicIsland
             g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // Per-App Mixer
 
             // Top Card: Master Volume (Semua Aplikasi)
-            var masterCard = new Border { Background = Brush(ColCard), BorderBrush = Brush(ColBorder), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(0, 0, 0, 10) };
+            var masterCard = MakeClayCard(new Thickness(12, 10, 12, 10), 16, new Thickness(0, 0, 0, 10));
             var mStack = new StackPanel();
 
             var top = new Grid { Margin = new Thickness(0, 0, 0, 4) };
@@ -1013,7 +1339,7 @@ namespace DynamicIsland
             g.Children.Add(masterCard);
 
             // Bottom Card: Per-App Volume Mixer
-            var appsCard = new Border { Background = Brush(ColCard), BorderBrush = Brush(ColBorder), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(10, 8, 10, 8) };
+            var appsCard = MakeClayCard(new Thickness(10, 8, 10, 8), 16);
             var appsGrid = new Grid();
             appsGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             appsGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -1104,6 +1430,13 @@ namespace DynamicIsland
             Action<string, Action> add = (txt, act) => { var mi = new System.Windows.Controls.MenuItem { Header = txt }; mi.Click += (s, e) => act(); cm.Items.Add(mi); };
             add("Buka Pengaturan...", () => { var h = OpenSettingsRequested; if (h != null) h(); });
             add("Expand / Collapse", () => { if (_state == "expanded") Collapse(true); else SetState("expanded"); });
+            add("Ganti Mode (Dynamic Island / Notch iPhone)", () =>
+            {
+                _settings.island_mode = _settings.island_mode == "notch" ? "island" : "notch";
+                _settings.Save();
+                ApplySettingsFromWindow();
+                var su = SettingsUpdated; if (su != null) su();
+            });
             add("Sembunyikan Dynamic Island", () =>
             {
                 _settings.island_visible = false;
@@ -1143,7 +1476,7 @@ namespace DynamicIsland
             var t = Themes.Get(_settings.theme);
             _currentTheme = t;
 
-            var bgBrush = new LinearGradientBrush(t.BgTop, t.BgBot, new Point(0, 0), new Point(0.9, 1));
+            var bgBrush = new LinearGradientBrush(t.BgTop, t.BgBot, new Point(0, 0), new Point(1, 1));
             bgBrush.Freeze();
             _shell.Background = bgBrush;
             _shell.BorderBrush = Brush(t.Border);
@@ -1151,9 +1484,28 @@ namespace DynamicIsland
             var ff = new FontFamily(t.FontName);
             System.Windows.Documents.TextElement.SetFontFamily(_rootGrid, ff);
 
-            _navPillContainer.Background = Brush(t.NavPillBg);
-            _navPillContainer.BorderBrush = Brush(t.Border);
-            _navActiveIndicator.Background = Brush(t.ActivePill);
+            if (t.Key == "NeoBrutalism")
+            {
+                _navPillContainer.Background = Brush(t.NavPillBg);
+                _navPillContainer.BorderBrush = Brush(t.Border);
+                _navPillContainer.BorderThickness = new Thickness(2);
+                _navPillContainer.Effect = new System.Windows.Media.Effects.DropShadowEffect
+                {
+                    Color = Colors.Black, BlurRadius = 0, ShadowDepth = 3, Direction = 315, Opacity = 1.0
+                };
+                _navActiveIndicator.Background = Brush(t.ActivePill);
+                _navActiveIndicator.BorderBrush = Brush(t.Border);
+                _navActiveIndicator.BorderThickness = new Thickness(1.5);
+            }
+            else
+            {
+                _navPillContainer.Background = MakeClayGradient(t.NavPillBg, 1.08, 0.90);
+                _navPillContainer.BorderBrush = MakeClayBorderBrush(46, 18);
+                _navPillContainer.BorderThickness = new Thickness(1);
+                _navPillContainer.Effect = null;
+                _navActiveIndicator.Background = MakeClayGradient(t.ActivePill, 1.02, 0.92);
+                _navActiveIndicator.BorderThickness = new Thickness(0);
+            }
 
             _compactDot.Fill = Brush(t.Accent2);
             for (int i = 0; i < _visBars.Length; i++)
@@ -1185,7 +1537,12 @@ namespace DynamicIsland
         private void UpdateWindowAnchor()
         {
             Rect work = SystemParameters.WorkArea;
-            double m = _settings.edge_margin;
+            bool isNotch = _settings.island_mode == "notch";
+            double m = isNotch ? 0 : _settings.edge_margin;
+            double bt = _settings.theme == "NeoBrutalism" ? 2.5 : 1.0;
+            _shell.BorderThickness = isNotch
+                ? (_settings.position_y == "bottom" ? new Thickness(bt, bt, bt, 0) : new Thickness(bt, 0, bt, bt))
+                : new Thickness(bt);
 
             if (_settings.position_x == "left")
             {
@@ -1219,8 +1576,9 @@ namespace DynamicIsland
         {
             _activeTab = tab;
             int idx = Array.IndexOf(_navIds, tab);
-            if (idx >= 0) _tgtNavX = idx * 32.0 + 1.0;
+            if (idx >= 0) _tgtNavX = idx * 32.0 + 2.0;
             _contentOpacity = 0.25;
+            if (tab == "Reminders") RefreshRemindersUI();
             RefreshTargets();
             UpdateVisibility();
         }
@@ -1257,8 +1615,8 @@ namespace DynamicIsland
             if (_activeTab == "Music") return _showLyrics ? 382 : 232;
             if (_activeTab == "Home") return 212;
             if (_activeTab == "Timer") return 218;
+            if (_activeTab == "Reminders") return 328;
             if (_activeTab == "ScreenTime") return 300;
-            if (_activeTab == "System") return 256;
             if (_activeTab == "Notif") return 290;
             if (_activeTab == "Clip") return 218;
             if (_activeTab == "Audio") return 312;
@@ -1269,12 +1627,14 @@ namespace DynamicIsland
         {
             if (_state == "compact")
             {
-                _tgtW = _currentMedia.HasMedia ? Math.Max(_settings.compact_width, 300) : _settings.compact_width;
+                bool hasLyric = _currentMedia.HasMedia && !string.IsNullOrEmpty(_activeLyricLine);
+                _tgtW = _currentMedia.HasMedia ? Math.Max(_settings.compact_width, hasLyric ? 340 : 300) : _settings.compact_width;
                 _tgtH = _settings.compact_height;
             }
             else if (_state == "hover")
             {
-                _tgtW = Math.Max(_currentMedia.HasMedia ? 330 : _settings.compact_width + 36, 264);
+                bool hasLyric = _currentMedia.HasMedia && !string.IsNullOrEmpty(_activeLyricLine);
+                _tgtW = Math.Max(_currentMedia.HasMedia ? (hasLyric ? 360 : 330) : _settings.compact_width + 36, 264);
                 _tgtH = Math.Max(_settings.compact_height + 6, 42);
             }
             else if (_state == "alert")
@@ -1301,8 +1661,8 @@ namespace DynamicIsland
             _panelHome.Visibility = _activeTab == "Home" ? Visibility.Visible : Visibility.Collapsed;
             _panelMusic.Visibility = _activeTab == "Music" ? Visibility.Visible : Visibility.Collapsed;
             _panelTimer.Visibility = _activeTab == "Timer" ? Visibility.Visible : Visibility.Collapsed;
+            _panelReminders.Visibility = _activeTab == "Reminders" ? Visibility.Visible : Visibility.Collapsed;
             _panelScreenTime.Visibility = _activeTab == "ScreenTime" ? Visibility.Visible : Visibility.Collapsed;
-            _panelSystem.Visibility = _activeTab == "System" ? Visibility.Visible : Visibility.Collapsed;
             _panelNotif.Visibility = _activeTab == "Notif" ? Visibility.Visible : Visibility.Collapsed;
             _panelClip.Visibility = _activeTab == "Clip" ? Visibility.Visible : Visibility.Collapsed;
             _panelAudio.Visibility = _activeTab == "Audio" ? Visibility.Visible : Visibility.Collapsed;
@@ -1323,6 +1683,7 @@ namespace DynamicIsland
         {
             if (!info.HasMedia)
             {
+                _activeLyricLine = "";
                 if (_currentLyricsKey != "") { _currentLyricsKey = ""; _currentLyrics = null; RenderLyricsPanel(null, "IDLE", false); }
                 return;
             }
@@ -1330,7 +1691,8 @@ namespace DynamicIsland
             string key = (info.Artist ?? "") + "|" + (info.Title ?? "");
             if (key != _currentLyricsKey)
             {
-                _currentLyricsKey = key; _currentLyrics = null; _activeLyricIndex = -1;
+                _currentLyricsKey = key; _currentLyrics = null; _activeLyricIndex = -1; _activeLyricLine = "";
+                _mediaTrackStartUtc = DateTime.UtcNow;
                 RenderLyricsPanel(null, "MENCARI...", true);
 
                 var res = _lyricsService.GetOrFetch(info.Artist, info.Title, () =>
@@ -1347,30 +1709,158 @@ namespace DynamicIsland
                 if (res != null) { _currentLyrics = res; RenderLyricsPanel(res, null, false); }
             }
 
-            if (_currentLyrics != null && _currentLyrics.IsSynced && _lyricLineBlocks.Count > 0)
+            // Use player position when reported, otherwise fall back to elapsed playback time
+            TimeSpan effectivePos = info.Position;
+            if (effectivePos <= TimeSpan.Zero && info.Duration <= TimeSpan.Zero && info.IsPlaying)
             {
-                int activeIdx = -1;
-                for (int i = 0; i < _currentLyrics.Lines.Count; i++)
+                effectivePos = DateTime.UtcNow - _mediaTrackStartUtc;
+            }
+
+            if (_currentLyrics != null && _currentLyrics.Found)
+            {
+                double compactW = Math.Max(_settings.compact_width, 340);
+                double availPx = Math.Max(110.0, compactW - 145.0);
+
+                if (_currentLyrics.IsSynced && _currentLyrics.Lines.Count > 0)
                 {
-                    if (_currentLyrics.Lines[i].Time <= info.Position + TimeSpan.FromMilliseconds(350)) activeIdx = i;
-                    else break;
-                }
-                if (activeIdx != _activeLyricIndex)
-                {
-                    _activeLyricIndex = activeIdx;
-                    for (int i = 0; i < _lyricLineBlocks.Count; i++)
+                    int activeIdx = -1;
+                    for (int i = 0; i < _currentLyrics.Lines.Count; i++)
                     {
-                        bool act = i == activeIdx;
-                        _lyricLineBlocks[i].Foreground = Brush(act ? ColSky : ColMuted);
-                        _lyricLineBlocks[i].FontWeight = act ? FontWeights.Bold : FontWeights.Normal;
-                        _lyricLineBlocks[i].FontSize = act ? 13 : 11.5;
+                        if (_currentLyrics.Lines[i].Time <= effectivePos + TimeSpan.FromMilliseconds(350)) activeIdx = i;
+                        else break;
                     }
-                    if (activeIdx >= 0 && activeIdx < _lyricLineBlocks.Count)
+                    if (activeIdx < 0) activeIdx = 0;
+                    string rawText = (_currentLyrics.Lines[activeIdx].Text ?? "").Trim();
+                    var chunks = SplitLyricToFitWidth(rawText, availPx);
+                    if (chunks.Count > 1)
                     {
-                        try { _lyricLineBlocks[activeIdx].BringIntoView(); } catch { }
+                        TimeSpan curTime = _currentLyrics.Lines[activeIdx].Time;
+                        TimeSpan nextTime = (activeIdx + 1 < _currentLyrics.Lines.Count)
+                            ? _currentLyrics.Lines[activeIdx + 1].Time
+                            : curTime + TimeSpan.FromSeconds(5);
+                        double spanSecs = Math.Max(2.0, (nextTime - curTime).TotalSeconds);
+                        double perChunk = spanSecs / chunks.Count;
+                        double elapsedInLine = Math.Max(0.0, (effectivePos - curTime).TotalSeconds);
+                        int chunkIdx = Math.Min(chunks.Count - 1, Math.Max(0, (int)(elapsedInLine / perChunk)));
+                        _activeLyricLine = chunks[chunkIdx];
+                    }
+                    else
+                    {
+                        _activeLyricLine = chunks.Count == 1 ? chunks[0] : rawText;
+                    }
+
+                    if (activeIdx != _activeLyricIndex && _lyricLineBlocks.Count > 0)
+                    {
+                        _activeLyricIndex = activeIdx;
+                        for (int i = 0; i < _lyricLineBlocks.Count; i++)
+                        {
+                            bool act = i == activeIdx;
+                            _lyricLineBlocks[i].Foreground = Brush(act ? ColSky : ColMuted);
+                            _lyricLineBlocks[i].FontWeight = act ? FontWeights.Bold : FontWeights.Normal;
+                            _lyricLineBlocks[i].FontSize = act ? 13 : 11.5;
+                        }
+                        if (activeIdx >= 0 && activeIdx < _lyricLineBlocks.Count)
+                        {
+                            try { _lyricLineBlocks[activeIdx].BringIntoView(); } catch { }
+                        }
+                    }
+                }
+                else if (!string.IsNullOrWhiteSpace(_currentLyrics.PlainText))
+                {
+                    string[] rawLines = _currentLyrics.PlainText.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                    var clean = new List<string>();
+                    foreach (var rl in rawLines)
+                    {
+                        string t = rl.Trim();
+                        if (!string.IsNullOrEmpty(t))
+                        {
+                            var chunks = SplitLyricToFitWidth(t, availPx);
+                            foreach (var ch in chunks) clean.Add(ch);
+                        }
+                    }
+                    if (clean.Count > 0)
+                    {
+                        int idx;
+                        if (info.Duration > TimeSpan.Zero && info.Position > TimeSpan.Zero)
+                            idx = Math.Min(clean.Count - 1, Math.Max(0, (int)((effectivePos.TotalSeconds / info.Duration.TotalSeconds) * clean.Count)));
+                        else
+                            idx = Math.Max(0, (int)(effectivePos.TotalSeconds / 3.5)) % clean.Count;
+                        _activeLyricLine = clean[idx];
+                    }
+                    else
+                    {
+                        _activeLyricLine = "";
+                    }
+                }
+                else
+                {
+                    _activeLyricLine = "";
+                }
+            }
+            else
+            {
+                _activeLyricLine = "";
+            }
+        }
+
+        private static double MeasureCompactTextWidth(string text)
+        {
+            var ft = new FormattedText(
+                text ?? "",
+                System.Globalization.CultureInfo.CurrentUICulture,
+                System.Windows.FlowDirection.LeftToRight,
+                new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal),
+                12.5,
+                Brushes.White);
+            return ft.Width;
+        }
+
+        private static List<string> SplitLyricToFitWidth(string line, double maxPx)
+        {
+            var result = new List<string>();
+            if (string.IsNullOrWhiteSpace(line)) return result;
+
+            if (MeasureCompactTextWidth("♪ " + line) <= maxPx)
+            {
+                result.Add(line);
+                return result;
+            }
+
+            string[] words = line.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            string current = "";
+            foreach (string w in words)
+            {
+                string candidate = string.IsNullOrEmpty(current) ? w : (current + " " + w);
+                if (MeasureCompactTextWidth("♪ " + candidate) <= maxPx)
+                {
+                    current = candidate;
+                }
+                else
+                {
+                    if (!string.IsNullOrEmpty(current))
+                    {
+                        result.Add(current);
+                        current = w;
+                    }
+                    else
+                    {
+                        // Single word longer than maxPx: split by characters
+                        string part = "";
+                        foreach (char c in w)
+                        {
+                            if (MeasureCompactTextWidth("♪ " + part + c) <= maxPx) part += c;
+                            else
+                            {
+                                if (!string.IsNullOrEmpty(part)) result.Add(part);
+                                part = c.ToString();
+                            }
+                        }
+                        current = part;
                     }
                 }
             }
+            if (!string.IsNullOrEmpty(current)) result.Add(current);
+            return result;
         }
 
         private void RenderLyricsPanel(LyricsResult res, string overrideBadge, bool loading)
@@ -1419,7 +1909,7 @@ namespace DynamicIsland
         // ------------------------------------------------------------------
         // Alerts, Timer & Polling
         // ------------------------------------------------------------------
-        private void ShowAlert(string title, string subtitle, Color tone, System.Windows.Media.Imaging.BitmapImage logo = null, string appName = "Dynamic Island", bool recordHistory = true)
+        private void ShowAlert(string title, string subtitle, Color tone, System.Windows.Media.Imaging.BitmapImage logo = null, string appName = "Dynamic Island", bool recordHistory = true, double durationSeconds = 3.4, bool forceAlert = false)
         {
             if (logo != null)
             {
@@ -1435,13 +1925,13 @@ namespace DynamicIsland
             }
             _alertTitleTxt.Text = title;
             _alertSubTxt.Text = subtitle;
-            _alertUntil = DateTime.UtcNow.AddSeconds(3.4);
+            _alertUntil = DateTime.UtcNow.AddSeconds(durationSeconds);
             if (recordHistory)
             {
                 _notificationService.AddInternalNotification(appName, title, subtitle, tone);
                 RefreshNotifListUI();
             }
-            if (_state != "expanded") SetState("alert");
+            if (forceAlert || _state != "expanded") SetState("alert");
         }
 
         private void RefreshScreenTimeUI()
@@ -1603,16 +2093,22 @@ namespace DynamicIsland
 
             if (_currentMedia.HasMedia)
             {
+                bool hadLyric = !string.IsNullOrEmpty(_activeLyricLine);
+                RefreshLyricsForMedia(_currentMedia);
+                bool hasLyric = !string.IsNullOrEmpty(_activeLyricLine);
+                if (hasLyric != hadLyric && _state != "expanded") RefreshTargets();
+
                 _compactDot.Visibility = Visibility.Collapsed;
                 _compactArtBorder.Visibility = _currentMedia.Thumbnail != null ? Visibility.Visible : Visibility.Collapsed;
                 if (_currentMedia.Thumbnail != null) _compactArtImg.Source = _currentMedia.Thumbnail;
-                _compactMainTxt.Text = _currentMedia.Title;
+                _compactMainTxt.Text = hasLyric ? ("♪ " + _activeLyricLine) : _currentMedia.Title;
                 _compactVis.Visibility = _currentMedia.IsPlaying ? Visibility.Visible : Visibility.Collapsed;
                 _compactRight.Text = _timerRemainingSecs > 0 ? string.Format("⏱ {0:00}:{1:00}", _timerRemainingSecs / 60, _timerRemainingSecs % 60) : timeStr;
                 _compactRight.Foreground = Brush(_timerRemainingSecs > 0 ? ColRed : ColSub);
             }
             else
             {
+                RefreshLyricsForMedia(_currentMedia);
                 _compactDot.Visibility = Visibility.Visible;
                 _compactArtBorder.Visibility = Visibility.Collapsed;
                 _compactMainTxt.Text = timeStr;
@@ -1668,35 +2164,13 @@ namespace DynamicIsland
             _suppressVolEvent = false;
             if (_activeTab == "Audio" && _state == "expanded") RefreshAudioAppsUI();
 
-            RefreshLyricsForMedia(_currentMedia);
-
-            double cpu = NativeMethods.GetCpuUsagePercent();
-            double ram = NativeMethods.GetRamUsagePercent();
-            double cpuR = Math.Max(0.02, Math.Min(1.0, cpu / 100.0));
-            double ramR = Math.Max(0.02, Math.Min(1.0, ram / 100.0));
-            _cpuValTxt.Text = ((int)Math.Round(cpu)) + "%";
-            _cpuFillCol.Width = new GridLength(cpuR, GridUnitType.Star);
-            _cpuRemCol.Width = new GridLength(1.0 - cpuR, GridUnitType.Star);
-            _ramValTxt.Text = ((int)Math.Round(ram)) + "%";
-            _ramFillCol.Width = new GridLength(ramR, GridUnitType.Star);
-            _ramRemCol.Width = new GridLength(1.0 - ramR, GridUnitType.Star);
-
-            if (hasBatt)
-            {
-                double bR = Math.Max(0.02, Math.Min(1.0, pct / 100.0));
-                _battValTxt.Text = pct + "% (" + (plugged ? "Charging" : "On Battery") + ")";
-                _battFillCol.Width = new GridLength(bR, GridUnitType.Star);
-                _battRemCol.Width = new GridLength(1.0 - bR, GridUnitType.Star);
-            }
-            else
-            {
-                _battValTxt.Text = "AC Power";
-                _battFillCol.Width = new GridLength(1.0, GridUnitType.Star);
-                _battRemCol.Width = new GridLength(0.0, GridUnitType.Star);
-            }
-
             _screenTimeService.Tick();
+            _reminderService.Tick(rem =>
+            {
+                ShowAlert("Pengingat: " + rem.Title, rem.GetScheduleSummary() + " • Suara: " + rem.GetSoundSummary(), ColSky, null, "Pengingat", true, 5.0, true);
+            });
             if (_activeTab == "ScreenTime" && _state == "expanded") RefreshScreenTimeUI();
+            if (_activeTab == "Reminders" && _state == "expanded" && _reminderService.Version != _lastReminderVersion) RefreshRemindersUI();
             var notifHist = _notificationService.GetHistory();
             if (notifHist.Count != _lastNotifCount || (_activeTab == "Notif" && _state == "expanded"))
             {
@@ -1722,10 +2196,32 @@ namespace DynamicIsland
             else if (_settings.auto_hide_fullscreen && _hwnd != IntPtr.Zero)
             {
                 bool fs = NativeMethods.IsForegroundFullscreen(_hwnd);
-                if (fs && !_isHiddenFs) { _isHiddenFs = true; Hide(); }
-                else if (!fs && _isHiddenFs) { _isHiddenFs = false; Show(); }
+                if (fs && !_isHiddenFs)
+                {
+                    _isHiddenFs = true;
+                    Hide();
+                }
+                else if (!fs)
+                {
+                    if (_isHiddenFs || !IsVisible)
+                    {
+                        _isHiddenFs = false;
+                        Show();
+                    }
+                    if (_settings.always_on_top)
+                        NativeMethods.EnsureTopmost(_hwnd);
+                }
             }
-            else if (_isHiddenFs || !IsVisible) { _isHiddenFs = false; Show(); }
+            else
+            {
+                if (_isHiddenFs || !IsVisible)
+                {
+                    _isHiddenFs = false;
+                    Show();
+                }
+                if (_settings.always_on_top && _hwnd != IntPtr.Zero)
+                    NativeMethods.EnsureTopmost(_hwnd);
+            }
 
             if (_state == "alert" && DateTime.UtcNow >= _alertUntil) SetState(_isHovered ? "hover" : "compact");
         }
@@ -1792,7 +2288,16 @@ namespace DynamicIsland
 
             _shell.Width = _curW;
             _shell.Height = _curH;
-            _shell.CornerRadius = new CornerRadius(_curR);
+            if (_settings.island_mode == "notch")
+            {
+                _shell.CornerRadius = _settings.position_y == "bottom"
+                    ? new CornerRadius(_curR, _curR, 0, 0)
+                    : new CornerRadius(0, 0, _curR, _curR);
+            }
+            else
+            {
+                _shell.CornerRadius = new CornerRadius(_curR);
+            }
         }
 
         private static double SmoothDamp(double current, double target, ref double velocity, double smoothTime, double dt)

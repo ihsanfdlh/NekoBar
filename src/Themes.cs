@@ -27,6 +27,36 @@ namespace DynamicIsland
         {
             new IslandTheme
             {
+                Key = "Claymorphism",
+                Name = "Claymorphism",
+                Description = "Gaya 3D clay lembut dengan sudut membulat & bayangan empuk",
+                BgTop = Color.FromRgb(46, 54, 86),
+                BgBot = Color.FromRgb(26, 31, 52),
+                Border = Color.FromArgb(140, 224, 231, 255),
+                Accent = Color.FromRgb(129, 140, 248),
+                Accent2 = Color.FromRgb(244, 114, 182),
+                NavPillBg = Color.FromRgb(36, 43, 70),
+                ActivePill = Color.FromRgb(248, 250, 252),
+                ActiveIcon = Color.FromRgb(30, 36, 60),
+                FontName = "Segoe UI"
+            },
+            new IslandTheme
+            {
+                Key = "NeoBrutalism",
+                Name = "Neo-Brutalism",
+                Description = "Warna kontras berani, garis tepi hitam tegas & bayangan solid",
+                BgTop = Color.FromRgb(109, 40, 217),
+                BgBot = Color.FromRgb(76, 29, 149),
+                Border = Color.FromRgb(12, 12, 12),
+                Accent = Color.FromRgb(255, 92, 168),
+                Accent2 = Color.FromRgb(250, 204, 21),
+                NavPillBg = Color.FromRgb(52, 211, 153),
+                ActivePill = Color.FromRgb(250, 204, 21),
+                ActiveIcon = Color.FromRgb(12, 12, 12),
+                FontName = "Segoe UI"
+            },
+            new IslandTheme
+            {
                 Key = "Modern",
                 Name = "Modern",
                 Description = "Gradasi midnight indigo & sky cyan yang elegan",

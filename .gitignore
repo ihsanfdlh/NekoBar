@@ -8,6 +8,7 @@ obj/
 # Local runtime user data
 settings.json
 screentime.json
+reminders.json
 
 # IDE / OS clutter
 .vs/
