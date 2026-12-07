@@ -25,6 +25,10 @@ namespace DynamicIsland
         private static readonly Color ColRed = Color.FromRgb(239, 68, 68);
         private static readonly Color ColTrackOff = Color.FromRgb(209, 213, 219);
 
+        private const string DonateUrl = "https://sociabuzz.com/icangbillabong/tribe";
+        // Ganti URL di bawah dengan link Google Form pengaduan Anda
+        private const string FeedbackFormUrl = "https://docs.google.com/forms/d/e/1FAIpQLSddsOtil8zv5KlWI_Xnny-8q9EdZtus1TlLCiZr5fyu7KWpmg/viewform?usp=header";
+
         private readonly IslandSettings _settings;
         private readonly DynamicIslandWindow _island;
 
@@ -569,6 +573,8 @@ namespace DynamicIsland
             cStack.Children.Add(MakeDivider());
             cStack.Children.Add(BuildToggleRow("Buka menu otomatis saat di-hover", "Menu terbuka saat kursor diarahkan dan menutup saat kursor keluar", () => { _settings.open_on_hover = !_settings.open_on_hover; SaveAndApply(); }, out _togHover, out _knobHover));
             sp.Children.Add(card);
+
+
             g.Children.Add(sp);
             return g;
         }
@@ -589,6 +595,8 @@ namespace DynamicIsland
             cStack.Children.Add(bPerm);
 
             sp.Children.Add(card);
+
+
             g.Children.Add(sp);
             return g;
         }
@@ -731,6 +739,8 @@ namespace DynamicIsland
             cStack.Children.Add(new TextBlock { Text = "Pelacakan Otomatis Aktif", Foreground = Brush(ColText), FontSize = 13, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 4) });
             cStack.Children.Add(new TextBlock { Text = "Waktu layar harian dicatat otomatis ke screentime.json dan dapat dilihat langsung pada tab ScreenTime di pil NekoBar.", Foreground = Brush(ColSub), FontSize = 11.5, TextWrapping = TextWrapping.Wrap });
             sp.Children.Add(card);
+
+
             g.Children.Add(sp);
             return g;
         }
@@ -754,6 +764,8 @@ namespace DynamicIsland
             cStack.Children.Add(BuildToggleRow("Tampilkan Detik pada Jam", "Format jam HH:mm:ss pada tampilan ringkas", () => { _settings.show_seconds = !_settings.show_seconds; SaveAndApply(); }, out _togSec, out _knobSec));
 
             sp.Children.Add(card);
+
+
             g.Children.Add(sp);
             return g;
         }
@@ -781,6 +793,8 @@ namespace DynamicIsland
             addItem("Animasi Navbar & Buka/Tutup Halus", "Indikator navbar bergeser mulus, dan klik ikon NekoBar di taskbar menganimasikan jendela.");
 
             sp.Children.Add(card);
+
+
             g.Children.Add(sp);
             return g;
         }
@@ -831,6 +845,25 @@ namespace DynamicIsland
             cStack.Children.Add(btnRow);
 
             sp.Children.Add(card);
+
+            // Card Pengaduan Bug & Saran
+            var bugCard = MakeCard();
+            bugCard.Margin = new Thickness(0, 12, 0, 0);
+            var bStack = (StackPanel)bugCard.Child;
+            bStack.Children.Add(new TextBlock { Text = "Pengaduan Bug & Saran", Foreground = Brush(ColText), FontSize = 14.5, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 4) });
+            bStack.Children.Add(new TextBlock
+            {
+                Text = "Menemukan error, tampilan terpotong, atau punya ide fitur baru? Kirim laporanmu melalui Google Form.",
+                Foreground = Brush(ColSub), FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12)
+            });
+            var bReport = MakeBlackPill("Lapor Bug / Pengaduan →", () =>
+            {
+                try { System.Diagnostics.Process.Start(FeedbackFormUrl); } catch { }
+            }, 12, 34, 18);
+            bReport.HorizontalAlignment = HorizontalAlignment.Left;
+            bStack.Children.Add(bReport);
+            sp.Children.Add(bugCard);
+
             g.Children.Add(sp);
             return g;
         }
